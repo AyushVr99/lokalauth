@@ -1,97 +1,74 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# LokalAuth - Passwordless Email + OTP Login
 
-# Getting Started
+React Native CLI app with passwordless authentication using Email + OTP. All logic is implemented locally (no backend).
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Setup
 
-## Step 1: Start Metro
+```bash
+# Install dependencies (if not already done)
+npm install
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+# iOS - Install pods
+cd ios && bundle exec pod install && cd ..
 
-To start the Metro dev server, run the following command from the root of your React Native project:
-
-```sh
-# Using npm
-npm start
-
-# OR using Yarn
-yarn start
-```
-
-## Step 2: Build and run your app
-
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
-
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
+# Run iOS
 npm run ios
 
-# OR using Yarn
-yarn ios
+# Run Android
+npm run android
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+## OTP Logic & Expiry
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+- **OTP length:** 6 digits
+- **Expiry:** 60 seconds from generation
+- **Max attempts:** 3 per OTP
+- **Per-email storage:** OTP is stored per email. Each email has its own OTP record.
+- **Resend OTP:** Invalidates previous OTP and resets attempt count
+- **Expired OTP:** Validation fails with "expired" reason
+- **Attempts exceeded:** After 3 wrong attempts, OTP is invalidated; user must request new OTP
 
-## Step 3: Modify your app
+## Data Structures
 
-Now that you have successfully run the app, let's make changes!
+### OTP Record (per email)
+```typescript
+interface OtpRecord {
+  otp: string;        // 6-digit OTP
+  expiresAt: number;  // Unix timestamp (Date.now() + 60000)
+  attempts: number;   // Validation attempts (max 3)
+}
+```
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+Stored in a `Map<string, OtpRecord>` keyed by normalized email (lowercase, trimmed). Map provides O(1) lookup and per-key isolation.
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+### Analytics Events
+```typescript
+interface LogEntry {
+  event: string;      // OTP_GENERATED | OTP_VALIDATION_SUCCESS | OTP_VALIDATION_FAILURE | LOGOUT
+  data: Record<string, unknown>;
+  timestamp: string;  // ISO string
+}
+```
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+Stored in AsyncStorage under `@lokal_auth_events` as a JSON array.
 
-## Congratulations! :tada:
+## External SDK: AsyncStorage
 
-You've successfully run and modified your React Native App. :partying_face:
+**Chosen:** `@react-native-async-storage/async-storage`
 
-### Now what?
+**Why:** Simple, official React Native storage. Used for event logging (OTP generated, validation success/failure, logout). No external services or API keys. Satisfies the SDK integration requirement with minimal setup.
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+**Usage:** Events are logged to AsyncStorage for analytics. Each log appends to a stored array.
 
-# Troubleshooting
+## GPT vs Self-Implementation
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
+- **GPT assisted:** Project structure, navigation setup, AsyncStorage API usage, TypeScript types
+- **Self-implemented:** OTP business logic (per-email, expiry, attempts), session timer with useRef to prevent re-render reset, cleanup on unmount, edge case handling (expired, invalid, attempts exceeded)
 
-# Learn More
+## Screens
 
-To learn more about React Native, take a look at the following resources:
+1. **Login** – Email input, Send OTP (shows OTP in alert for demo)
+2. **OTP** – 6-digit input, Verify, Resend OTP
+3. **Session** – Start time, live duration (mm:ss), Logout
 
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Timer uses `useRef` for start time so it does not reset on re-render. `setInterval` is cleared on unmount.
